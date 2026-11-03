@@ -1,86 +1,59 @@
 import {
-  BadRequestException,
   Body,
-  ConflictException,
   Controller,
   Get,
   HttpCode,
+  HttpStatus,
   Post,
-  UnauthorizedException,
 } from '@nestjs/common';
+import { CurrentUser, Public } from '@nestjs/authentication';
 import {
-  CurrentUser,
-  PasswordHasher,
-  Public,
-  TokenService,
-} from '@nestjs/authentication';
-import { UsersService } from '../users/users.service.js';
-import type { User } from '../users/user.entity.js';
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import { AuthService } from './auth.service.js';
+import { CredentialsDto } from './dto/credentials.dto.js';
+import { AuthResponseDto, UserDto } from './dto/auth-response.dto.js';
+import type { PublicUser } from '../users/user.entity.js';
 
-interface Credentials {
-  email?: string;
-  password?: string;
-}
-
+@ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(
-    private readonly users: UsersService,
-    private readonly hasher: PasswordHasher,
-    private readonly tokens: TokenService,
-  ) {}
+  constructor(private readonly authService: AuthService) {}
 
   @Public()
   @Post('register')
-  async register(@Body() body: Credentials) {
-    const { email, password } = this.check(body);
-    if (this.users.findByEmail(email)) {
-      throw new ConflictException('Email already registered');
-    }
-    const user = this.users.create(email, await this.hasher.hash(password));
-    return this.tokens.issue(user.id);
+  @ApiOperation({ summary: 'Create an account and receive an access token' })
+  @ApiCreatedResponse({ type: AuthResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid email or password format' })
+  @ApiConflictResponse({ description: 'Email is already registered' })
+  register(@Body() dto: CredentialsDto) {
+    return this.authService.register(dto.email, dto.password);
   }
 
   @Public()
   @Post('login')
-  @HttpCode(200)
-  async login(@Body() body: Credentials) {
-    const { email, password } = this.check(body);
-    const user = this.users.findByEmail(email);
-    // verify() checks a dummy hash for unknown users, so timing doesn't leak which emails exist.
-    if (!(await this.hasher.verify(password, user?.passwordHash)) || !user) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-    return this.tokens.issue(user.id);
-  }
-
-  @Public()
-  @Post('refresh')
-  @HttpCode(200)
-  refresh(@Body('refreshToken') refreshToken: string) {
-    if (!refreshToken) throw new BadRequestException('refreshToken is required');
-    return this.tokens.refresh(refreshToken);
-  }
-
-  @Public()
-  @Post('logout')
-  @HttpCode(204)
-  async logout(@Body('refreshToken') refreshToken: string) {
-    if (refreshToken) await this.tokens.revoke(refreshToken);
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Log in and receive an access token' })
+  @ApiOkResponse({ type: AuthResponseDto })
+  @ApiBadRequestResponse({ description: 'Invalid email or password format' })
+  @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
+  login(@Body() dto: CredentialsDto) {
+    return this.authService.login(dto.email, dto.password);
   }
 
   @Get('me')
-  me(@CurrentUser() user: User) {
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get the authenticated user' })
+  @ApiOkResponse({ type: UserDto })
+  @ApiUnauthorizedResponse({ description: 'Missing, invalid or expired token' })
+  me(@CurrentUser() user: PublicUser) {
     return user;
-  }
-
-  private check({ email, password }: Credentials) {
-    if (typeof email !== 'string' || !email.includes('@')) {
-      throw new BadRequestException('A valid email is required');
-    }
-    if (typeof password !== 'string' || password.length < 8) {
-      throw new BadRequestException('Password must be at least 8 characters');
-    }
-    return { email, password };
   }
 }
