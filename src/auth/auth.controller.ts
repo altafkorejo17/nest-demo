@@ -12,69 +12,87 @@ import {
   CurrentUser,
   PasswordHasher,
   Public,
-  TokenService,
+  SignInService,
 } from '@nestjs/authentication';
+import {
+  ApiBadRequestResponse,
+  ApiConflictResponse,
+  ApiCookieAuth,
+  ApiCreatedResponse,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
 import { UsersService } from '../users/users.service.js';
 import type { User } from '../users/user.entity.js';
+import { CredentialsDto } from './dto/credentials.dto.js';
+import { UserDto } from './dto/user.dto.js';
 
-interface Credentials {
-  email?: string;
-  password?: string;
-}
-
+@ApiTags('auth')
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly users: UsersService,
     private readonly hasher: PasswordHasher,
-    private readonly tokens: TokenService,
-  ) {}
+    private readonly signIn: SignInService,
+  ) { }
 
   @Public()
   @Post('register')
-  async register(@Body() body: Credentials) {
+  @ApiOperation({ summary: 'Create an account and sign in (sets the session cookie)' })
+  @ApiCreatedResponse({ type: UserDto })
+  @ApiBadRequestResponse({ description: 'Invalid email or password shorter than 8 characters' })
+  @ApiConflictResponse({ description: 'Email already registered' })
+  async register(@Body() body: CredentialsDto) {
     const { email, password } = this.check(body);
-    if (this.users.findByEmail(email)) {
+    if (await this.users.findByEmail(email)) {
       throw new ConflictException('Email already registered');
     }
-    const user = this.users.create(email, await this.hasher.hash(password));
-    return this.tokens.issue(user.id);
+    const user = await this.users.create(email, await this.hasher.hash(password));
+    // Creates a session row and sets the cookie on the response.
+    await this.signIn.signIn(user.id);
+    return user;
   }
 
   @Public()
   @Post('login')
   @HttpCode(200)
-  async login(@Body() body: Credentials) {
+  @ApiOperation({ summary: 'Sign in with email and password (sets the session cookie)' })
+  @ApiOkResponse({ type: UserDto })
+  @ApiBadRequestResponse({ description: 'Invalid email or password shorter than 8 characters' })
+  @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
+  async login(@Body() body: CredentialsDto) {
     const { email, password } = this.check(body);
-    const user = this.users.findByEmail(email);
+    const user = await this.users.findByEmail(email);
     // verify() checks a dummy hash for unknown users, so timing doesn't leak which emails exist.
     if (!(await this.hasher.verify(password, user?.passwordHash)) || !user) {
       throw new UnauthorizedException('Invalid email or password');
     }
-    return this.tokens.issue(user.id);
-  }
-
-  @Public()
-  @Post('refresh')
-  @HttpCode(200)
-  refresh(@Body('refreshToken') refreshToken: string) {
-    if (!refreshToken) throw new BadRequestException('refreshToken is required');
-    return this.tokens.refresh(refreshToken);
+    await this.signIn.signIn(user.id);
+    return { id: user.id, email: user.email };
   }
 
   @Public()
   @Post('logout')
   @HttpCode(204)
-  async logout(@Body('refreshToken') refreshToken: string) {
-    if (refreshToken) await this.tokens.revoke(refreshToken);
+  @ApiOperation({ summary: 'Sign out this browser (deletes the session, clears the cookie)' })
+  @ApiNoContentResponse()
+  async logout() {
+    await this.signIn.signOut();
   }
 
   @Get('me')
+  @ApiCookieAuth()
+  @ApiOperation({ summary: 'The signed-in user' })
+  @ApiOkResponse({ type: UserDto })
+  @ApiUnauthorizedResponse({ description: 'No session cookie, or the session expired' })
   me(@CurrentUser() user: User) {
     return user;
   }
 
-  private check({ email, password }: Credentials) {
+  private check({ email, password }: Partial<CredentialsDto>) {
     if (typeof email !== 'string' || !email.includes('@')) {
       throw new BadRequestException('A valid email is required');
     }

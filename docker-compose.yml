@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: nest-demo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-nest}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-nest}
+      POSTGRES_DB: ${DB_NAME:-nest_demo}
+    ports:
+      # 5433 on the host so it doesn't clash with a local Postgres on 5432.
+      - '${DB_PORT:-5433}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${DB_USER:-nest} -d ${DB_NAME:-nest_demo}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

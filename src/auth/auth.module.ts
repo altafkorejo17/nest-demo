@@ -1,11 +1,14 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
-import { JwtUserProvider } from './jwt-user.provider.js';
+import { PostgresSessionStore } from './postgres-session.store.js';
+import { SessionEntity } from './session.entity.js';
+import { SessionUserProvider } from './session-user.provider.js';
 
 @Module({
-  imports: [UsersModule],
+  imports: [UsersModule, TypeOrmModule.forFeature([SessionEntity])],
   controllers: [AuthController],
-  providers: [JwtUserProvider],
+  providers: [PostgresSessionStore, SessionUserProvider],
 })
 export class AuthModule {}

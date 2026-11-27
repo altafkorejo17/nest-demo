@@ -1,16 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import {
   AuthenticationRegistry,
-  JwtBearerProvider,
-  type JwtClaims,
+  SessionCookieProvider,
+  type SessionRecord,
 } from '@nestjs/authentication';
 import { UsersService } from '../users/users.service.js';
 import type { User } from '../users/user.entity.js';
 
-// Reads `Authorization: Bearer <token>`, verifies it with the module's
-// `accessToken` options, and loads the user from the token's `sub`.
+// Reads the session cookie, checks the session exists and hasn't expired,
+// and loads the user it belongs to.
 @Injectable()
-export class JwtUserProvider extends JwtBearerProvider<User> {
+export class SessionUserProvider extends SessionCookieProvider<User> {
   constructor(
     private readonly users: UsersService,
     registry: AuthenticationRegistry,
@@ -19,7 +19,7 @@ export class JwtUserProvider extends JwtBearerProvider<User> {
     registry.registerProvider(this);
   }
 
-  validate({ sub }: JwtClaims) {
-    return sub ? this.users.findById(sub) : null;
+  validate({ userId }: SessionRecord) {
+    return this.users.findById(userId);
   }
 }

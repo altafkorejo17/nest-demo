@@ -1,24 +1,27 @@
 import { Injectable } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
-import type { User, UserRecord } from './user.entity.js';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { UserEntity, type User } from './user.entity.js';
 
-// In-memory store for the example: users are lost on restart.
 @Injectable()
 export class UsersService {
-  private readonly users: UserRecord[] = [];
+  constructor(
+    @InjectRepository(UserEntity)
+    private readonly users: Repository<UserEntity>,
+  ) {}
 
-  findById(id: string): User | undefined {
-    const user = this.users.find((u) => u.id === id);
-    return user && { id: user.id, email: user.email };
+  async findById(id: string): Promise<User | null> {
+    return this.users.findOne({ where: { id }, select: { id: true, email: true } });
   }
 
-  findByEmail(email: string): UserRecord | undefined {
-    return this.users.find((u) => u.email === email.toLowerCase());
+  findByEmail(email: string): Promise<UserEntity | null> {
+    return this.users.findOneBy({ email: email.toLowerCase() });
   }
 
-  create(email: string, passwordHash: string): User {
-    const user = { id: randomUUID(), email: email.toLowerCase(), passwordHash };
-    this.users.push(user);
+  async create(email: string, passwordHash: string): Promise<User> {
+    const user = await this.users.save(
+      this.users.create({ email: email.toLowerCase(), passwordHash }),
+    );
     return { id: user.id, email: user.email };
   }
 }
